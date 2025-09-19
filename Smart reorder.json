@@ -1,0 +1,538 @@
+{
+  "name": "Smart reorder",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        384
+      ],
+      "id": "87adac2b-34aa-462a-a2be-67cc65b3eb24",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 1
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -592,
+        192
+      ],
+      "id": "b60991be-7bc4-4a2f-a5bd-29f2acb3aebf",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -592,
+        -32
+      ],
+      "id": "5c445974-8465-4c62-be8d-053eb014a1ca",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "fileSelector": "/data/incoming/inventory.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        -368,
+        288
+      ],
+      "id": "12b189dc-fa57-4450-b16a-c86d2d4eb7e2",
+      "name": "Load Inventory CSV"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code in JavaScript1 - Run Once for All Items\nconst b = items[0].binary;\nif (!b || !b.data) return [];\n\n// Decode CSV from binary\nconst csvString = Buffer.from(b.data.data, 'base64').toString('utf8');\n\n// Split lines and filter empties\nconst lines = csvString.split(/\\r?\\n/).filter(l => l.trim() !== '');\nif (lines.length === 0) return [];\n\n// CSV-aware split (handles quoted commas)\nconst splitCSV = (s) => s.split(/,(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)/).map(x => x.replace(/^\"|\"$/g,'').replace(/\\r/g,'').trim());\n\n// Headers\nconst headers = splitCSV(lines.shift()).map(h => h.trim());\n\n// Build items\nconst out = lines.map(line => {\n  const cols = splitCSV(line);\n  const obj = {};\n  headers.forEach((h,i) => {\n    let v = cols[i] ?? '';\n    v = v.replace(/\\r/g,'').trim();\n    // convert common numeric names\n    if (h.match(/on_hand|qty|lead_time_days|target_stock_days|safety_stock|reorder_point_days/i)) {\n      obj[h] = v === '' ? null : Number(v);\n    } else {\n      obj[h] = v;\n    }\n  });\n  return { json: obj };\n});\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        288
+      ],
+      "id": "89e1f6e3-4bab-4d36-8a34-17aea58aa78c",
+      "name": "Parse & Clean Inventory Data"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "products",
+          "mode": "list",
+          "cachedResultName": "products"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_time_days": "={{ $json.lead_time_days || 0 }}",
+            "reorder_point_days": "={{ $json.reorder_point_days || 5 }}",
+            "target_stock_days": "={{ $json.target_stock_days || 30 }}",
+            "safety_stock": "={{ $json.safety_stock || 2 }}",
+            "sku": "={{ $json.sku }}",
+            "name": "={{ $json.name || $json.sku }}",
+            "created_at": "2025-09-18T15:47:37"
+          },
+          "matchingColumns": [
+            "sku"
+          ],
+          "schema": [
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "lead_time_days",
+              "displayName": "lead_time_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "reorder_point_days",
+              "displayName": "reorder_point_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "target_stock_days",
+              "displayName": "target_stock_days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "safety_stock",
+              "displayName": "safety_stock",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        80,
+        288
+      ],
+      "id": "a705394a-9c10-4526-aab3-f92844d67e2c",
+      "name": "Upsert Products Table",
+      "credentials": {
+        "postgres": {
+          "id": "oocoSPDRCmSvB5ME",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "inventory",
+          "mode": "list",
+          "cachedResultName": "inventory"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sku": "={{ $json.sku }}",
+            "on_hand": "={{ $('Parse & Clean Inventory Data').item.json.on_hand }}",
+            "last_counted_at": "={{ $json.last_counted_at || new Date().toISOString() }}\n"
+          },
+          "matchingColumns": [
+            "sku"
+          ],
+          "schema": [
+            {
+              "id": "sku",
+              "displayName": "sku",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "on_hand",
+              "displayName": "on_hand",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "last_counted_at",
+              "displayName": "last_counted_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        304,
+        288
+      ],
+      "id": "ba360250-4391-4683-b6fa-c3147cf3fb64",
+      "name": "Upsert Inventory Table",
+      "credentials": {
+        "postgres": {
+          "id": "oocoSPDRCmSvB5ME",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH latest_inventory AS (\n  SELECT i.*\n  FROM (\n    SELECT i.*, \n           ROW_NUMBER() OVER (PARTITION BY sku ORDER BY last_counted_at DESC) AS rn\n    FROM inventory i\n  ) i\n  WHERE rn = 1\n),\navg_sales AS (\n  SELECT sku, COALESCE(SUM(qty)::numeric, 0) / 30.0 AS avg_daily_sales\n  FROM sales\n  WHERE sold_at >= CURRENT_DATE - INTERVAL '30 days'\n  GROUP BY sku\n)\nSELECT\n  i.sku,\n  p.name,\n  i.on_hand,\n  COALESCE(a.avg_daily_sales, 0) AS avg_daily_sales,\n  p.reorder_point_days,\n  p.target_stock_days,\n  p.safety_stock,\n  CASE WHEN COALESCE(a.avg_daily_sales,0) > 0 \n       THEN ROUND(i.on_hand / a.avg_daily_sales::numeric, 2) \n       ELSE NULL END AS days_left,\n  CASE WHEN COALESCE(a.avg_daily_sales,0) > 0 \n       THEN CEIL(p.target_stock_days * a.avg_daily_sales) \n       ELSE CEIL(p.target_stock_days) END AS target_qty,\n  CASE WHEN COALESCE(a.avg_daily_sales,0) > 0\n       THEN GREATEST(CEIL(p.target_stock_days * a.avg_daily_sales - i.on_hand - p.safety_stock), 0)\n       ELSE GREATEST(CEIL(p.target_stock_days - i.on_hand - p.safety_stock), 0)\n  END AS recommended_qty,\n  NOW() AS run_at,\n  CURRENT_DATE AS run_date\nFROM latest_inventory i\nJOIN products p USING (sku)\nLEFT JOIN avg_sales a USING (sku)\nWHERE (\n  CASE WHEN COALESCE(a.avg_daily_sales,0) > 0 \n       THEN (i.on_hand / a.avg_daily_sales)\n       ELSE i.on_hand\n  END\n) < p.reorder_point_days\nORDER BY i.sku, days_left NULLS LAST\nLIMIT 500;\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        528,
+        288
+      ],
+      "id": "421978bc-1193-4aeb-92bb-f226209626bf",
+      "name": "Fetch Low-Stock SKUs",
+      "executeOnce": true,
+      "credentials": {
+        "postgres": {
+          "id": "oocoSPDRCmSvB5ME",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Run Once for All Items mode\nconst rows = items.map(item => item.json);\n\n// Calculate totals\nconst totalStock = rows.reduce((sum, row) => sum + Number(row.on_hand || 0), 0);\nconst totalRecommended = rows.reduce((sum, row) => sum + Number(row.recommended_qty || 0), 0);\n\n// Build HTML table\nlet html = `\n  <h2 style=\"color:#D32F2F; font-family:sans-serif; margin-bottom:10px;\">Low-Stock Reorder Alert</h2>\n  <p style=\"font-family:sans-serif;\">The following SKUs are below the reorder threshold:</p>\n  <p style=\"font-family:sans-serif; font-weight:bold; margin:5px 0;\">\n    Total SKUs: ${rows.length} |\n    Total Balance Stock: ${totalStock} |\n    Total Recommended Qty: ${totalRecommended}\n  </p>\n  <table style=\"border-collapse:collapse; width:100%; font-family:sans-serif;\">\n    <thead style=\"background:#f8f8f8;\">\n      <tr>\n        <th style=\"border:1px solid #ddd; padding:6px;\">SKU</th>\n        <th style=\"border:1px solid #ddd; padding:6px;\">On Hand</th>\n        <th style=\"border:1px solid #ddd; padding:6px;\">Safety Stock</th>\n        <th style=\"border:1px solid #ddd; padding:6px;\">Recommended Qty</th>\n      </tr>\n    </thead>\n    <tbody>\n`;\n\nrows.forEach(row => {\n  const onHand = Number(row.on_hand || 0);\n  const safetyStock = Number(row.safety_stock || 0);\n  html += `\n    <tr style=\"background:${onHand <= 0 ? '#FFEBEE' : '#FFF'};\">\n      <td style=\"border:1px solid #ddd; padding:6px;\">${row.sku}</td>\n      <td style=\"border:1px solid #ddd; padding:6px; text-align:center; color:${onHand <= 0 ? '#D32F2F' : '#000'};\">\n        ${onHand}\n      </td>\n      <td style=\"border:1px solid #ddd; padding:6px; text-align:center; color:#555;\">\n        ${safetyStock}\n      </td>\n      <td style=\"border:1px solid #ddd; padding:6px; text-align:center; font-weight:bold;\">\n        ${row.recommended_qty}\n      </td>\n    </tr>\n  `;\n});\n\nhtml += `\n    </tbody>\n  </table>\n  <p style=\"font-size:0.9em; color:#777; font-family:sans-serif; margin-top:10px;\">\n    — Generated automatically by Smart Reorder Workflow Advantix Bhuvan\n  </p>\n`;\n\nreturn [\n  {\n    json: {\n      subject: `Reorder Alert: ${rows.length} SKU(s) below threshold`,\n      html,\n      count: rows.length,\n      totalStock,\n      totalRecommended,\n      rows\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        192
+      ],
+      "id": "7d4e3f91-d71e-4c94-8e21-406b02064265",
+      "name": "Format Email Data"
+    },
+    {
+      "parameters": {
+        "sendTo": "bhuvank@advantixagi.com",
+        "subject": "=Reorder Alert: {{ $json.count }} SKU(s) below threshold\n",
+        "message": "=={{ $json.html }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        976,
+        192
+      ],
+      "id": "1cf4e8c5-dbb3-479a-afe9-318b46d05b89",
+      "name": "Send Reorder Alert Email",
+      "webhookId": "03c26b98-943b-4ea0-be29-6adf028603c9",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "WRdOI2gxfXemvj7A",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Run Once for All Items\nreturn items.map(item => {\n  const row = item.json;\n\n  return {\n    json: {\n      sku: row.sku || '',\n      on_hand: Number(row.on_hand ?? 0),        // ensures number\n      safety_stock: Number(row.safety_stock ?? 0),\n      recommended_qty: Number(row.recommended_qty ?? 0)\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        384
+      ],
+      "id": "da4f0040-dc23-42d7-880a-94856bdd2b29",
+      "name": "Prepare CSV Output"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        976,
+        384
+      ],
+      "id": "14ebb332-6aa9-4724-87a9-e62d0c46339d",
+      "name": "Prepare CSV Output1"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "=/data/reorder_exports/reorder_suggestions_{{ $now.format(\"yyyy-MM-dd\") }}.csv",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        384
+      ],
+      "id": "c02a0be2-7ea8-4587-8063-20293dc2dacb",
+      "name": "Save CSV to Disk"
+    },
+    {
+      "parameters": {
+        "sendTo": "bhuvank@advantixagi.com",
+        "subject": "⚠ Workflow Failed",
+        "message": "=<h3>⚠ Workflow Failed</h3> <p><b>Workflow:</b> {{$json[\"workflow\"][\"name\"]}}</p> <p><b>Error:</b> {{$json[\"execution\"][\"error\"][\"message\"]}}</p> <p><b>Node:</b> {{$json[\"execution\"][\"lastNodeExecuted\"]}}</p> <p><b>Retry Count:</b> {{$json[\"execution\"][\"retryOf\"]}}</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -368,
+        -32
+      ],
+      "id": "ad41db16-fb5c-4c79-b997-0af53c12fa65",
+      "name": "Send Error Email",
+      "webhookId": "0e72bb77-eba7-40f0-bc4a-bd95dba28091",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "WRdOI2gxfXemvj7A",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Load Inventory CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Load Inventory CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send Error Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Inventory CSV": {
+      "main": [
+        [
+          {
+            "node": "Parse & Clean Inventory Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Clean Inventory Data": {
+      "main": [
+        [
+          {
+            "node": "Upsert Products Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Products Table": {
+      "main": [
+        [
+          {
+            "node": "Upsert Inventory Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Inventory Table": {
+      "main": [
+        [
+          {
+            "node": "Fetch Low-Stock SKUs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Low-Stock SKUs": {
+      "main": [
+        [
+          {
+            "node": "Prepare CSV Output",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Format Email Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Email Data": {
+      "main": [
+        [
+          {
+            "node": "Send Reorder Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reorder Alert Email": {
+      "main": [
+        []
+      ]
+    },
+    "Prepare CSV Output": {
+      "main": [
+        [
+          {
+            "node": "Prepare CSV Output1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare CSV Output1": {
+      "main": [
+        [
+          {
+            "node": "Save CSV to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save CSV to Disk": {
+      "main": [
+        []
+      ]
+    },
+    "Send Error Email": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3c1c5c22-7fc1-44b3-9d25-7a672d1e96e9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a5e16cf4927b7e072aaff54e2c4f0da3c7228bd5c23bf8258e42f9a1a871e87c"
+  },
+  "id": "ToIKRWggKnwh50w1",
+  "tags": []
+}
